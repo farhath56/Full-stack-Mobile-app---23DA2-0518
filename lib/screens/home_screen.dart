@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../theme/app_colors.dart';
-import 'shop_screen.dart'; // Just to show you could navigate, though bottom nav is primary
+import '../providers/product_provider.dart';
+import '../providers/user_provider.dart';
+import '../providers/wishlist_provider.dart';
 import 'cart_screen.dart';
+import 'product_detail_screen.dart';
+import 'wishlist_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -15,6 +20,22 @@ class HomeScreen extends StatelessWidget {
         leading: IconButton(icon: const Icon(Icons.search), onPressed: () {}),
         actions: [
           IconButton(
+            icon: const Icon(Icons.favorite_border),
+            onPressed: () {
+              final userProvider = Provider.of<UserProvider>(context, listen: false);
+              if (userProvider.authUser != null) {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const WishlistScreen()),
+                );
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Please log in to view your wishlist.')),
+                );
+              }
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.shopping_bag_outlined),
             onPressed: () {
               Navigator.of(
@@ -24,14 +45,65 @@ class HomeScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 120),
-        children: [
-          _buildHeroSection(context),
-          _buildNewArrivals(),
-          _buildTrendingNow(),
-          _buildNewsletter(),
-        ],
+      body: Consumer<ProductProvider>(
+        builder: (context, productProvider, child) {
+          if (productProvider.isLoading) {
+            return const Center(
+              child: CircularProgressIndicator(
+                color: AppColors.onSurface,
+              ),
+            );
+          }
+
+          if (productProvider.products.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 40),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.inventory_2_outlined,
+                      size: 64,
+                      color: AppColors.onSurfaceVariant.withOpacity(0.5),
+                    ),
+                    const SizedBox(height: 24),
+                    const Text(
+                      "NO PRODUCTS AVAILABLE",
+                      style: TextStyle(
+                        fontFamily: 'Manrope',
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 2.0,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      "Our exclusive collections are currently being curated in Firebase. Please check back soon for our next release.",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 14,
+                        color: AppColors.onSurfaceVariant.withOpacity(0.7),
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 120),
+            children: [
+              _buildHeroSection(context),
+              _buildNewArrivals(context, productProvider),
+              _buildTrendingNow(),
+              _buildNewsletter(),
+            ],
+          );
+        },
       ),
     );
   }
@@ -140,30 +212,12 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildNewArrivals() {
-    final arrivals = [
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuAwDzAXD9rBYlkLRvqYZc-3r3g3i7J0qUeQwe6lGwg7AHOH42Hyc-TbgejiDXIpaSTTjnIuoHaMIPVuD85i1fYpgRxpeoi2-W8MtJ7MnHic00SpGGxdfJTnOPhxpFUZ4khphqeroyT7qAS02sOoWI_oO8tsq2MlAC-9yy9L8yuj7mRvx9hxk1QfvyudxFyie32T6pTHth0UIxjymjYbxjZk6eCpqsVVR5kI3wi8i_z4fuDMvbzwtl1P-R7MbMjXdYZrWzS3ZDats1w",
-        "category": "OUTERWEAR",
-        "title": "Structured Wool Blazer",
-        "price": "\$245.00",
-      },
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuAbYlhFbsZBB4BafkGjnJqnubzrZkmC1fGnepFDX7MmnxEATUOyoxSmu2pa4p5KlsHVIv68rAqm5UrjKLvkf0WncpOmMeArtdDJsdhaLnkrAS5IUdzbyooU9xq75_KqPAvfcmBuDHKPphY7wtivPhQ90tZYXnod9lFIv1tZ-FX_w7MNGvMkGJ8oTGwFH2GvIeKzXsE4Lzzn-NWKhQqJyD24FxCsv27pbWoGwvRZ25i19-Q0hDBiZdYQc3pSYldYugUFvRllFbUVqLw",
-        "category": "DRESSES",
-        "title": "Pleated Silk Midi",
-        "price": "\$189.00",
-      },
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuCdMsko34KQ1oZrzHPmxn81DR6vnTFF0S3vjh8LXd_UZKISfiOVQj_DpYQwfRfJS9CABk5LZuhgezTI95hpunZfTGf8h4eFdiOhX4xtSXfKCoLeHQoNBdGbSloB6H3JZ_4iP2bZGbHQghQN9RwsLmDcO0UOwzx_5DX0GCbMZ9pgS8ZVjgNojQ2WaXUHmdBZwn-yunYGt_jgYMXyxcufV6q5GdoEhK6-IG2G_hf16QH6jKpxtans9TMAnY8HNuCfGZomH1_O0Xdsm7g",
-        "category": "FOOTWEAR",
-        "title": "Leather T-Strap Sandal",
-        "price": "\$130.00",
-      },
-    ];
+  Widget _buildNewArrivals(BuildContext context, ProductProvider productProvider) {
+    final products = productProvider.featuredProducts;
+
+    if (products.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -226,61 +280,108 @@ class HomeScreen extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         SizedBox(
-          height: 350,
+          height: 375,
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             scrollDirection: Axis.horizontal,
-            itemCount: arrivals.length,
+            itemCount: products.length,
             separatorBuilder: (context, index) => const SizedBox(width: 16),
             itemBuilder: (context, index) {
-              final item = arrivals[index];
-              return SizedBox(
-                width: 256, // 64 * 4
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      height: 280, // Fix height based on visual
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        color: AppColors.surfaceContainer,
-                        image: DecorationImage(
-                          image: NetworkImage(item["image"]!),
-                          fit: BoxFit.cover,
+              final item = products[index];
+              return GestureDetector(
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => ProductDetailScreen(productId: item.id),
+                    ),
+                  );
+                },
+                child: SizedBox(
+                  width: 256, 
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        height: 280,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          color: AppColors.surfaceContainer,
+                          image: DecorationImage(
+                            image: NetworkImage(item.imageUrl),
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              top: 12,
+                              right: 12,
+                              child: Consumer2<UserProvider, WishlistProvider>(
+                                builder: (context, userProvider, wishlistProvider, child) {
+                                  final userId = userProvider.authUser?.uid;
+                                  final isFav = wishlistProvider.isWishlisted(item.id);
+                                  return GestureDetector(
+                                    onTap: () async {
+                                      if (userId == null) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Please log in to wishlist items.')),
+                                        );
+                                        return;
+                                      }
+                                      await wishlistProvider.toggleWishlist(userId, item.id);
+                                    },
+                                    child: Container(
+                                      height: 32,
+                                      width: 32,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.surfaceContainerLowest.withOpacity(0.8),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        isFav ? Icons.favorite : Icons.favorite_border,
+                                        color: isFav ? Colors.red : AppColors.onSurface,
+                                        size: 18,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      item["category"]!,
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 2.0,
-                        color: AppColors.onSurfaceVariant,
+                      const SizedBox(height: 16),
+                      Text(
+                        item.category.toUpperCase(),
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 2.0,
+                          color: AppColors.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      item["title"]!,
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.onSurface,
+                      const SizedBox(height: 4),
+                      Text(
+                        item.name,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.onSurface,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item["price"]!,
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 14,
-                        color: AppColors.onSurfaceVariant,
+                      const SizedBox(height: 2),
+                      Text(
+                        "Rs. ${item.price.toStringAsFixed(2)}",
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 14,
+                          color: AppColors.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               );
             },

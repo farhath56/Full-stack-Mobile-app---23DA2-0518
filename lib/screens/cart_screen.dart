@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../theme/app_colors.dart';
+import '../providers/user_provider.dart';
+import '../providers/cart_provider.dart';
+import 'auth/login_screen.dart';
 import 'checkout_screen.dart';
 
 class CartScreen extends StatelessWidget {
@@ -7,6 +11,9 @@ class CartScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cartProvider = Provider.of<CartProvider>(context);
+    final items = cartProvider.items;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('ONE MAN'),
@@ -19,21 +26,92 @@ class CartScreen extends StatelessWidget {
           ),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        children: [
-          _buildHeader(),
-          const SizedBox(height: 32),
-          _buildCartItems(),
-          const SizedBox(height: 48),
-          _buildOrderSummary(context),
-          const SizedBox(height: 120),
-        ],
+      body: items.isEmpty
+          ? _buildEmptyState(context)
+          : ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+              children: [
+                _buildHeader(items.length),
+                const SizedBox(height: 32),
+                _buildCartItems(context, cartProvider),
+                const SizedBox(height: 48),
+                _buildOrderSummary(context, cartProvider),
+                const SizedBox(height: 120),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildEmptyState(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 40),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceContainerLow,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.shopping_bag_outlined,
+                size: 32,
+                color: AppColors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Text(
+              "YOUR BAG IS EMPTY",
+              style: TextStyle(
+                fontFamily: 'Manrope',
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.0,
+                color: AppColors.onSurface,
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              "Curate your personal collection by exploring our active luxury catalog.",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 14,
+                height: 1.5,
+                color: AppColors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 32),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: AppColors.onSurface),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+              ),
+              child: Text(
+                "EXPLORE CATALOG",
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.5,
+                  color: AppColors.onSurface,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(int count) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -49,7 +127,7 @@ class CartScreen extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          "3 items curated for you",
+          "$count ${count == 1 ? 'item' : 'items'} curated for you",
           style: TextStyle(
             fontFamily: 'Inter',
             fontSize: 14,
@@ -61,30 +139,8 @@ class CartScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildCartItems() {
-    final items = [
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuAEe-Cg9J7EfWuHkPB1stY2DO4EEpX2_f68FlfwtI49KwqqZA7EGH8eVB5pFtH9VyVcJp8fLz1P7ae2qRzpdabBWNNvIgv9ZJWicq5LqIn_cxl-sKX1ox6hbMJxyjlPjt8eke1ljkjT0BhSh_JGI1JB5m43r4YppVKcnwKyBxhLwsQ4EuzA8m5q5mpKLpQvHWbRffgVP7ZV7Ea5_z5mdslnb36scejNwMkenu1bKuG3Zf-Xc0dnM0IpKvsl9sJ1jeHGtLkw79flkBc",
-        "title": "Sculpted Wool Overcoat",
-        "size": "42 (M)",
-        "price": "\$1,240.00",
-      },
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuBvmxtJojY0gWxEgQ9_xrOEKphG8SOrKeQ6Th734trpZYK1i1e8VULOImiCD6Kdf5csErAKa-lDLdUaYylX91EOkOun63dJ4uAYBE9M7Qyqpy02oFzLjjrhiH7c-e0mz8wjJReP4ynxBAh8JnQrlYSGsFmfi6Tdu_tswngcsUZePlllUaadeMEshI3Bg3JnoeRFucSZ2NNaqGs7w-6dlr1IUfSsTpcfHMhTHLH8ix4tNa1Uc7pOScv7XlyPt3IW5OLjMcswaiehr0M",
-        "title": "Raw Silk Wide Trousers",
-        "size": "38 (S)",
-        "price": "\$680.00",
-      },
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuDMnl284c5Kjwpp40s22VzvCc-eRiT9o0f2-II5qL1XmgwmV0_S3YAIuH7Aj0VsarZc-Zdk00WTtbXWfh__xUcRnxg6yRAX8zg7M11k_wd-HiMBYP5gQbBPgGEsNfRGw_Q48wABCy_LbNFFWEVXn-CrPvxF43xI2VvSwM_EKdysxOTKEmYmhnvBnpmEy9oL6OITxwJzSpAeuGFxe3l3DkKDCuQDypgc-MYxX5pZmIzhgmkvZSh9HvXUGN7p-T-Bg2jsiXEu4KtdNIM",
-        "title": "One Man Soft Tote",
-        "size": "ONE SIZE",
-        "price": "\$2,100.00",
-      },
-    ];
+  Widget _buildCartItems(BuildContext context, CartProvider cartProvider) {
+    final items = cartProvider.items;
 
     return Column(
       children: items.map((item) {
@@ -100,7 +156,7 @@ class CartScreen extends StatelessWidget {
                   color: AppColors.surfaceContainer,
                   borderRadius: BorderRadius.circular(8),
                   image: DecorationImage(
-                    image: NetworkImage(item["image"]!),
+                    image: NetworkImage(item.imageUrl),
                     fit: BoxFit.cover,
                   ),
                 ),
@@ -115,7 +171,7 @@ class CartScreen extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            item["title"]!.toUpperCase(),
+                            item.title.toUpperCase(),
                             style: TextStyle(
                               fontFamily: 'Manrope',
                               fontSize: 16,
@@ -125,16 +181,21 @@ class CartScreen extends StatelessWidget {
                             ),
                           ),
                         ),
-                        Icon(
-                          Icons.close,
-                          size: 20,
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          iconSize: 20,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
                           color: AppColors.onSurfaceVariant,
+                          onPressed: () {
+                            cartProvider.removeItem(item.id);
+                          },
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      "SIZE: ${item["size"]}",
+                      "SIZE: ${item.size}",
                       style: TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 10,
@@ -145,7 +206,7 @@ class CartScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      item["price"]!,
+                      "Rs. ${item.price.toStringAsFixed(2)}",
                       style: TextStyle(
                         fontFamily: 'Manrope',
                         fontSize: 18,
@@ -160,20 +221,25 @@ class CartScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+                        horizontal: 8,
+                        vertical: 4,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.remove,
-                            size: 16,
+                          IconButton(
+                            icon: const Icon(Icons.remove),
+                            iconSize: 16,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
                             color: AppColors.onSurface,
+                            onPressed: () {
+                              cartProvider.decrementQuantity(item.id);
+                            },
                           ),
-                          const SizedBox(width: 16),
+                          const SizedBox(width: 12),
                           Text(
-                            "1",
+                            "${item.quantity}",
                             style: TextStyle(
                               fontFamily: 'Inter',
                               fontSize: 12,
@@ -181,8 +247,17 @@ class CartScreen extends StatelessWidget {
                               color: AppColors.onSurface,
                             ),
                           ),
-                          const SizedBox(width: 16),
-                          Icon(Icons.add, size: 16, color: AppColors.onSurface),
+                          const SizedBox(width: 12),
+                          IconButton(
+                            icon: const Icon(Icons.add),
+                            iconSize: 16,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            color: AppColors.onSurface,
+                            onPressed: () {
+                              cartProvider.incrementQuantity(item.id);
+                            },
+                          ),
                         ],
                       ),
                     ),
@@ -196,7 +271,7 @@ class CartScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildOrderSummary(BuildContext context) {
+  Widget _buildOrderSummary(BuildContext context, CartProvider cartProvider) {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surfaceContainerLowest,
@@ -224,11 +299,11 @@ class CartScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-          _buildSummaryRow("Subtotal", "\$4,020.00"),
+          _buildSummaryRow("Subtotal", "Rs. ${cartProvider.subtotal.toStringAsFixed(2)}"),
           const SizedBox(height: 12),
           _buildSummaryRow("Standard Shipping", "Complimentary"),
           const SizedBox(height: 12),
-          _buildSummaryRow("Estimated Tax", "\$341.70"),
+          _buildSummaryRow("Estimated Tax (8.5%)", "Rs. ${cartProvider.tax.toStringAsFixed(2)}"),
           const SizedBox(height: 24),
           Divider(color: AppColors.outlineVariant.withOpacity(0.3)),
           const SizedBox(height: 24),
@@ -246,7 +321,7 @@ class CartScreen extends StatelessWidget {
                 ),
               ),
               Text(
-                "\$4,361.70",
+                "Rs. ${cartProvider.total.toStringAsFixed(2)}",
                 style: TextStyle(
                   fontFamily: 'Manrope',
                   fontSize: 24,
@@ -259,9 +334,19 @@ class CartScreen extends StatelessWidget {
           const SizedBox(height: 32),
           ElevatedButton(
             onPressed: () {
-              Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => const CheckoutScreen()));
+              final userProvider = Provider.of<UserProvider>(context, listen: false);
+              if (userProvider.authUser == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Please log in to proceed to checkout.')),
+                );
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+                );
+              } else {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const CheckoutScreen()),
+                );
+              }
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.inverseSurface,

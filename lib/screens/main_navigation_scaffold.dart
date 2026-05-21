@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'home_screen.dart';
 import 'shop_screen.dart';
 import 'orders_screen.dart';
 import 'profile_screen.dart';
+import 'auth/login_screen.dart';
+import '../providers/user_provider.dart';
 import '../theme/app_colors.dart';
 
 class MainNavigationScaffold extends StatefulWidget {
@@ -43,7 +46,27 @@ class _MainNavigationScaffoldState extends State<MainNavigationScaffold> {
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           child: BottomNavigationBar(
             currentIndex: _currentIndex,
-            onTap: (index) => setState(() => _currentIndex = index),
+            onTap: (index) {
+              if (index == 2 || index == 3) {
+                final userProvider = Provider.of<UserProvider>(context, listen: false);
+                if (userProvider.authUser == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Please log in to access the ${index == 2 ? "ORDERS" : "PROFILE"} screen.',
+                        style: const TextStyle(fontFamily: 'Inter'),
+                      ),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const LoginScreen()),
+                  );
+                  return;
+                }
+              }
+              setState(() => _currentIndex = index);
+            },
             backgroundColor: Colors.transparent,
             elevation: 0,
             type: BottomNavigationBarType.fixed,

@@ -1,10 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../theme/app_colors.dart';
+import '../providers/product_provider.dart';
+import '../providers/user_provider.dart';
+import '../providers/wishlist_provider.dart';
+import '../models/product.dart';
 import 'product_detail_screen.dart';
 import 'cart_screen.dart';
+import 'wishlist_screen.dart';
 
-class ShopScreen extends StatelessWidget {
+class ShopScreen extends StatefulWidget {
   const ShopScreen({super.key});
+
+  @override
+  State<ShopScreen> createState() => _ShopScreenState();
+}
+
+class _ShopScreenState extends State<ShopScreen> {
+  String _selectedCategory = 'All';
 
   @override
   Widget build(BuildContext context) {
@@ -14,6 +27,22 @@ class ShopScreen extends StatelessWidget {
         centerTitle: true,
         leading: IconButton(icon: const Icon(Icons.search), onPressed: () {}),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.favorite_border),
+            onPressed: () {
+              final userProvider = Provider.of<UserProvider>(context, listen: false);
+              if (userProvider.authUser != null) {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const WishlistScreen()),
+                );
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Please log in to view your wishlist.')),
+                );
+              }
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.shopping_bag_outlined),
             onPressed: () {
@@ -25,19 +54,34 @@ class ShopScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: CustomScrollView(
-        slivers: [
-          _buildStickyHeader(),
-          _buildProductGrid(context),
-          const SliverToBoxAdapter(
-            child: SizedBox(height: 120), // Padding for bottom nav
-          ),
-        ],
+      body: Consumer<ProductProvider>(
+        builder: (context, productProvider, child) {
+          if (productProvider.isLoading) {
+            return const Center(
+              child: CircularProgressIndicator(
+                color: AppColors.onSurface,
+              ),
+            );
+          }
+
+          final products = productProvider.products;
+
+          return CustomScrollView(
+            slivers: [
+              _buildStickyHeader(productProvider),
+              _buildProductGrid(context, products),
+              const SliverToBoxAdapter(
+                child: SizedBox(height: 120), // Padding for bottom nav
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildStickyHeader() {
+  Widget _buildStickyHeader(ProductProvider productProvider) {
+    final categories = ["All", "Men", "Women", "Summer", "Winter"];
     return SliverPersistentHeader(
       pinned: true,
       delegate: _StickyTabBarDelegate(
@@ -49,11 +93,16 @@ class ShopScreen extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Row(
               children: [
-                _buildFilterChip("All Items", isActive: true),
-                _buildFilterChip("Men"),
-                _buildFilterChip("Women"),
-                _buildFilterChip("Summer"),
-                _buildFilterChip("Winter"),
+                ...categories.map((cat) => GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _selectedCategory = cat;
+                        });
+                        productProvider.filterByCategory(cat);
+                      },
+                      child: _buildFilterChip(cat == "All" ? "All Items" : cat,
+                          isActive: _selectedCategory == cat),
+                    )),
                 Container(
                   height: 24,
                   width: 1,
@@ -116,51 +165,47 @@ class ShopScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildProductGrid(BuildContext context) {
-    final products = [
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuCiEsG3jc-j5Qo_cO23wj-rFf7cX6n-UvyUrwTWYYQRqwUbFt6816drUPNYAG6sMtJtMIoTxw5C1i4ukTjzpH3UR27xC8cDJos1w58sN8_O_gbWyJJFHiK1tlNRTT2BquveluOB17kTboUKQYO2viixl_10dzwlu7VZojWla15drHo9VJ7ec5eTMZuSdSALO8TmORD9Hvh3B8GH7uAENlRgx3q4eyNgslXuqRe-YVz5x3MUo7xsnj1gp7QAG648rH5P5QVp3Z62Gr4",
-        "category": "TAILORED COLLECTION",
-        "title": "Structured Wool Blazer",
-        "price": "\$245.00",
-      },
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuDhjdSXHckautGfLoXo_FY1E9ki0PFIT_n123X24I1JS5R24cOAx0LukPy93a_gH0K7gumZOHpQQgmhD7zpUPaVIMVsX8BmE0c2xjLHptjFqXFAX2Lk6yJ9DUerYcqac4OY6k51oPn8HNAez8Zw-mqG-_rJd5GO4ewF2iOxmB2tfddb1aR8BIt0z1ZZpPKkOovaFabFdmES24HlnCDlabz8Hd5P45PXeNKQNaERbAPQlR61x9Ncjxa6HfqVlKGrFb4N6Muux9ROxAs",
-        "category": "ESSENTIAL LAYER",
-        "title": "Pure Cashmere Sweater",
-        "price": "\$180.00",
-      },
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuD1U7yWl4RpRsmIfbeNWq5EG7Z3jdq02Ldfc1BTpD__y0zctmmt7Rjoi5qVyLsQW72nHXiRKosR35xDOhaaWj0ViSpLzEy_8ELcQZogfPUy4aGGlyWOOEzNYo3Dy1ILDP9TxPRM4mgkEKtoxWGiPRT0_wxdBMjXwVWvLkGA5jEwiSN0MhL-9SNdQPRa3k8WQoAwaQFPdGxwUOHn-12BtrlYfaSr6jSSMv55C3pMU_NJkBnzHUtIHLYUqlSHwjfxfC0aR7IEoI0QZBI",
-        "category": "ARCHIVE SERIES",
-        "title": "Classic Trench Coat",
-        "price": "\$310.00",
-      },
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuCxFI5MfbH4OpFmd77NQWbSFx-Mv2NKhTmj1mGyEFY7R_JOdNs-AGyiyy__r09FtnzpP29FlQUU2TA3vCMYXtLf61pSfg30JYV4sFjCqUxa4mHT7Fzh2ytFI4CWCE5v_dYovOPR2Zr_CBUuu_Yty-MKZTDArHwUGOLN14U5-drrKIcvx-8EXNDkPRZCfwY-mEdXt06ijD04xlUfijwrhN0LahMzEHP2PYMQAv7UAz8h2bkHJ6gD3K0apBEe_J0DxdqCVMzDj_8FHxo",
-        "category": "FOOTWEAR",
-        "title": "Sculpted Leather Boots",
-        "price": "\$295.00",
-      },
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuDBWRze1TCGsaXzNvzXck6otgJ5aVvygP9ICdMl5X6q94L30L8e1vkaA95BCxtqa_HABetb8fXjENwcs2E6c92xSUv6jP3jRjmWf-mC6twy88NiAnmT9iCWPhJ3PD9C2aCmjm8JqZpLp-dk8uQCeX5k_qs6KbD5rcVHWraNAZm59PWwCOn0-X1SxvJPWBfoScukc_FLFEtEq1lZaztAqcbM6QDU_hJ5OoSNnnfsWHUYEisO7W352kGa6y36Fp0-_QGTjQgMpDsBcFk",
-        "category": "ACCESSORIES",
-        "title": "Tan Leather Tote",
-        "price": "\$195.00",
-      },
-      {
-        "image":
-            "https://lh3.googleusercontent.com/aida-public/AB6AXuAolhx9gVm25UfyT193h9ZphmVc-B_qUbI2n0urukGvIOL7ezrDsAITF_uh307KrlNhWuZsLBGyIBuAfmXxFqYDLvbVV9EOsaq5tU66mRaTHTdf59QrEQ3MniqS_zuooG4ZqOMK1mfx6WE-cLCcdBsz6c675M8RtmtIPEYzlBzVny2pPI7gCRQiEbtrK1a1RIZKhn6Y4X635OgDMEYq9ZoZbhZUR71QsYuGzAZYIXDZJSSElwXxOcxgRzs3FJvBKvqG6unebpiVerc",
-        "category": "SUMMER CAPSULE",
-        "title": "Silk Slip Dress",
-        "price": "\$165.00",
-      },
-    ];
+  Widget _buildProductGrid(BuildContext context, List<Product> products) {
+    if (products.isEmpty) {
+      return SliverFillRemaining(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 40),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.inventory_2_outlined,
+                  size: 64,
+                  color: AppColors.onSurfaceVariant.withOpacity(0.5),
+                ),
+                const SizedBox(height: 24),
+                const Text(
+                  "NO PRODUCTS AVAILABLE",
+                  style: TextStyle(
+                    fontFamily: 'Manrope',
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 2.0,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  "Our curated collections are currently unavailable. Check back soon for new exclusive items.",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 14,
+                    color: AppColors.onSurfaceVariant.withOpacity(0.7),
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -176,7 +221,9 @@ class ShopScreen extends StatelessWidget {
           return GestureDetector(
             onTap: () {
               Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const ProductDetailScreen()),
+                MaterialPageRoute(
+                  builder: (_) => ProductDetailScreen(productId: item.id),
+                ),
               );
             },
             child: Column(
@@ -188,7 +235,7 @@ class ShopScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(16),
                       color: AppColors.surfaceContainer,
                       image: DecorationImage(
-                        image: NetworkImage(item["image"]!),
+                        image: NetworkImage(item.imageUrl),
                         fit: BoxFit.cover,
                       ),
                     ),
@@ -197,15 +244,35 @@ class ShopScreen extends StatelessWidget {
                         Positioned(
                           top: 12,
                           right: 12,
-                          child: Container(
-                            height: 32,
-                            width: 32,
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceContainerLowest
-                                  .withOpacity(0.4),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(Icons.favorite_border, size: 18),
+                          child: Consumer2<UserProvider, WishlistProvider>(
+                            builder: (context, userProvider, wishlistProvider, child) {
+                              final userId = userProvider.authUser?.uid;
+                              final isFav = wishlistProvider.isWishlisted(item.id);
+                              return GestureDetector(
+                                onTap: () async {
+                                  if (userId == null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Please log in to wishlist items.')),
+                                    );
+                                    return;
+                                  }
+                                  await wishlistProvider.toggleWishlist(userId, item.id);
+                                },
+                                child: Container(
+                                  height: 32,
+                                  width: 32,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceContainerLowest.withOpacity(0.8),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    isFav ? Icons.favorite : Icons.favorite_border,
+                                    color: isFav ? Colors.red : AppColors.onSurface,
+                                    size: 18,
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -214,7 +281,7 @@ class ShopScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  item["category"]!,
+                  item.category.toUpperCase(),
                   style: TextStyle(
                     fontFamily: 'Inter',
                     fontSize: 10,
@@ -225,7 +292,7 @@ class ShopScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  item["title"]!,
+                  item.name,
                   style: TextStyle(
                     fontFamily: 'Manrope',
                     fontSize: 14,
@@ -236,7 +303,7 @@ class ShopScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  item["price"]!,
+                  "Rs. ${item.price.toStringAsFixed(2)}",
                   style: TextStyle(
                     fontFamily: 'Inter',
                     fontSize: 14,
@@ -251,6 +318,7 @@ class ShopScreen extends StatelessWidget {
       ),
     );
   }
+
 }
 
 class _StickyTabBarDelegate extends SliverPersistentHeaderDelegate {

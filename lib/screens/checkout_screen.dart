@@ -1,15 +1,157 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../theme/app_colors.dart';
+import '../providers/user_provider.dart';
+import '../providers/address_provider.dart';
+import '../providers/cart_provider.dart';
+import '../models/order.dart';
+import '../repositories/order_repository.dart';
+import 'address_screen.dart';
 import 'orders_screen.dart';
 import 'cart_screen.dart';
 
-class CheckoutScreen extends StatelessWidget {
+class CheckoutScreen extends StatefulWidget {
   const CheckoutScreen({super.key});
 
   @override
+  State<CheckoutScreen> createState() => _CheckoutScreenState();
+}
+
+class _CheckoutScreenState extends State<CheckoutScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _cardNumberController = TextEditingController(text: "4111 2222 3333 4444");
+  final _expiryController = TextEditingController(text: "12/28");
+  final _cvvController = TextEditingController(text: "321");
+  final _cardHolderController = TextEditingController();
+  bool _isCardSelected = true;
+  bool _isProcessing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Populate card holder name from logged-in user's profile
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final userProvider = Provider.of<UserProvider>(context, listen: false);
+      final name = userProvider.userData?.username ??
+          userProvider.authUser?.displayName ??
+          userProvider.authUser?.email?.split('@').first ??
+          '';
+      _cardHolderController.text = name.toUpperCase();
+    });
+  }
+
+  @override
+  void dispose() {
+    _cardNumberController.dispose();
+    _expiryController.dispose();
+    _cvvController.dispose();
+    _cardHolderController.dispose();
+    super.dispose();
+  }
+
+  void _placeOrder(BuildContext context, AddressProvider addressProvider, String? userId) async {
+    if (userId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please log in to complete your checkout.")),
+      );
+      return;
+    }
+
+    if (addressProvider.addresses.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please add a shipping address before placing order.")),
+      );
+      return;
+    }
+
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    setState(() {
+      _isProcessing = true;
+    });
+
+    // Simulate payment gateway delay
+    await Future.delayed(const Duration(seconds: 2));
+
+    try {
+      final cartProvider = Provider.of<CartProvider>(context, listen: false);
+      final cartItems = cartProvider.items;
+
+      final newOrder = OrderModel(
+        id: FirebaseFirestore.instance.collection('orders').doc().id,
+        userId: userId,
+        totalAmount: cartProvider.total,
+        createdAt: DateTime.now(),
+        items: cartItems.map((ci) => OrderItem(
+          productId: ci.productId,
+          name: ci.title,
+          quantity: ci.quantity,
+          price: ci.price,
+        )).toList(),
+        status: 'Processing',
+      );
+      await OrderRepository().createOrder(newOrder);
+
+      // Clear cart after successful order
+      cartProvider.clear();
+
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Colors.green,
+            content: Text("Order placed successfully!"),
+          ),
+        );
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const OrdersScreen()),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red,
+            content: Text("Failed to place order: $e"),
+          ),
+        );
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    // Determine screen width for responsive layout
     final isDesktop = MediaQuery.of(context).size.width >= 1024;
+    final userProvider = Provider.of<UserProvider>(context);
+    final addressProvider = Provider.of<AddressProvider>(context);
+    final isLoggedIn = userProvider.authUser != null;
+    final userId = userProvider.authUser?.uid;
+
+    if (isLoggedIn && !addressProvider.isLoading && addressProvider.addresses.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Please add a shipping address first."),
+          ),
+        );
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const AddressScreen()),
+        );
+      });
+    }
+
+    final defaultAddress = addressProvider.addresses.isNotEmpty
+        ? addressProvider.addresses.firstWhere((a) => a.isDefault,
+            orElse: () => addressProvider.addresses.first)
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -26,34 +168,87 @@ class CheckoutScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.shopping_bag_outlined),
             onPressed: () {
-              Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => const CartScreen()));
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const CartScreen()),
+              );
             },
           ),
         ],
       ),
-      body: isDesktop
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 7, child: _buildForms(context)),
-                const SizedBox(width: 48),
-                Expanded(flex: 5, child: _buildRightSummaryPanel(context)),
-              ],
+      body: _isProcessing
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const CircularProgressIndicator(color: AppColors.onSurface),
+                  const SizedBox(height: 24),
+                  Text(
+                    "PROCESSING PAYMENT...",
+                    style: TextStyle(
+                      fontFamily: 'Manrope',
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 2.0,
+                      color: AppColors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    "Securing your items. Please do not close the app.",
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      color: AppColors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
             )
-          : ListView(
-              children: [
-                _buildForms(context),
-                _buildRightSummaryPanel(context),
-                const SizedBox(height: 120),
-              ],
+          : Form(
+              key: _formKey,
+              child: isDesktop
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 7,
+                          child: SingleChildScrollView(
+                            child: _buildForms(context, isLoggedIn, defaultAddress, addressProvider),
+                          ),
+                        ),
+                        const SizedBox(width: 48),
+                        Expanded(
+                          flex: 5,
+                          child: SingleChildScrollView(
+                            child: _buildRightSummaryPanel(context, addressProvider, userId),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView(
+                      children: [
+                        _buildForms(context, isLoggedIn, defaultAddress, addressProvider),
+                        _buildRightSummaryPanel(context, addressProvider, userId),
+                        const SizedBox(height: 120),
+                      ],
+                    ),
             ),
-      bottomNavigationBar: isDesktop ? null : _buildMobileStickyCTA(context),
+      bottomNavigationBar: isDesktop || _isProcessing
+          ? null
+          : _buildMobileStickyCTA(context, addressProvider, userId),
     );
   }
 
-  Widget _buildForms(BuildContext context) {
+  Widget _buildForms(
+    BuildContext context,
+    bool isLoggedIn,
+    dynamic defaultAddress,
+    AddressProvider addressProvider,
+  ) {
+    final name = Provider.of<UserProvider>(context).userData?.username ??
+        Provider.of<UserProvider>(context).authUser?.displayName ??
+        "JULIANNE MOORE";
+
     return Padding(
       padding: const EdgeInsets.all(24.0),
       child: Column(
@@ -63,18 +258,168 @@ class CheckoutScreen extends StatelessWidget {
             step: "01/03",
             title: "Shipping Address",
             content: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildTextInput("FULL NAME", "Julianne Moore"),
-                const SizedBox(height: 24),
-                _buildTextInput("STREET ADDRESS", "1242 Mercer St, Soho"),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(child: _buildTextInput("CITY", "New York")),
-                    const SizedBox(width: 24),
-                    Expanded(child: _buildTextInput("POSTAL CODE", "10012")),
-                  ],
-                ),
+                if (!isLoggedIn) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      children: [
+                        const Icon(Icons.lock_outline, size: 48, color: AppColors.onSurfaceVariant),
+                        const SizedBox(height: 16),
+                        const Text(
+                          "CHECKOUT SECURELY",
+                          style: TextStyle(
+                            fontFamily: 'Manrope',
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          "Please log in or sign up to continue to checkout.",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 12,
+                            color: AppColors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (defaultAddress == null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: AppColors.error.withOpacity(0.05),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.error.withOpacity(0.2)),
+                    ),
+                    child: Column(
+                      children: [
+                        const Icon(Icons.location_off_outlined, size: 48, color: AppColors.error),
+                        const SizedBox(height: 16),
+                        const Text(
+                          "NO SHIPPING ADDRESS",
+                          style: TextStyle(
+                            fontFamily: 'Manrope',
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          "You must set a shipping address to complete checkout.",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 12,
+                            color: AppColors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        ElevatedButton(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const AddressScreen()),
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.inverseSurface,
+                            foregroundColor: AppColors.inversePrimary,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          child: const Text("ADD SHIPPING ADDRESS"),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  Card(
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(color: AppColors.outlineVariant.withOpacity(0.3)),
+                    ),
+                    color: AppColors.surfaceContainerLowest,
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                defaultAddress.title.toUpperCase(),
+                                style: const TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 1.0,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => const AddressScreen()),
+                                  );
+                                },
+                                child: const Text(
+                                  "EDIT",
+                                  style: TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Divider(),
+                          const SizedBox(height: 8),
+                          Text(
+                            name.toUpperCase(),
+                            style: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            defaultAddress.addressLine,
+                            style: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 14,
+                              color: AppColors.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            "${defaultAddress.city}, ${defaultAddress.postalCode}",
+                            style: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 12,
+                              color: AppColors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -87,43 +432,290 @@ class CheckoutScreen extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: _buildPaymentMethodCard(
-                        icon: Icons.credit_card,
-                        title: "Credit Card",
-                        subtitle: "VISA, MASTERCARD",
-                        isSelected: true,
+                      child: GestureDetector(
+                        onTap: () => setState(() => _isCardSelected = true),
+                        child: _buildPaymentMethodCard(
+                          icon: Icons.credit_card,
+                          title: "Credit Card",
+                          subtitle: "VISA, MASTERCARD",
+                          isSelected: _isCardSelected,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
-                      child: _buildPaymentMethodCard(
-                        icon: Icons.account_balance_wallet_outlined,
-                        title: "Digital Wallet",
-                        subtitle: "APPLE PAY, PAYPAL",
-                        isSelected: false,
+                      child: GestureDetector(
+                        onTap: () => setState(() => _isCardSelected = false),
+                        child: _buildPaymentMethodCard(
+                          icon: Icons.account_balance_wallet_outlined,
+                          title: "Digital Wallet",
+                          subtitle: "APPLE PAY, PAYPAL",
+                          isSelected: !_isCardSelected,
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 32),
-                _buildTextInput(
-                  "CARD NUMBER",
-                  "0000 0000 0000 0000",
-                  suffixIcon: Icons.contactless_outlined,
-                ),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(child: _buildTextInput("EXPIRY DATE", "MM/YY")),
-                    const SizedBox(width: 24),
-                    Expanded(child: _buildTextInput("CVV", "123")),
-                  ],
-                ),
+                if (_isCardSelected) ...[
+                  const SizedBox(height: 32),
+                  // Premium Card Visualizer
+                  _buildPremiumCreditCardVisualizer(),
+                  const SizedBox(height: 32),
+                  _buildTextInput(
+                    "CARD NUMBER",
+                    "0000 0000 0000 0000",
+                    controller: _cardNumberController,
+                    suffixIcon: Icons.contactless_outlined,
+                    readOnly: true,
+                    validator: (val) {
+                      if (val == null || val.trim().isEmpty) return "Required";
+                      if (val.trim().replaceAll(' ', '').length < 16) {
+                        return "Invalid card number";
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 24),
+                  _buildTextInput(
+                    "CARD HOLDER",
+                    "JULIANNE MOORE",
+                    controller: _cardHolderController,
+                    readOnly: true,
+                    validator: (val) => val == null || val.trim().isEmpty ? "Required" : null,
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextInput(
+                          "EXPIRY DATE",
+                          "MM/YY",
+                          controller: _expiryController,
+                          readOnly: true,
+                          validator: (val) {
+                            if (val == null || val.trim().isEmpty) return "Required";
+                            if (!RegExp(r'^\d{2}/\d{2}$').hasMatch(val.trim())) {
+                              return "Use MM/YY format";
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+                      Expanded(
+                        child: _buildTextInput(
+                          "CVV",
+                          "123",
+                          controller: _cvvController,
+                          obscureText: true,
+                          readOnly: true,
+                          validator: (val) {
+                            if (val == null || val.trim().isEmpty) return "Required";
+                            if (val.trim().length < 3) return "Invalid CVV";
+                            return null;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  const SizedBox(height: 32),
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.payment, color: AppColors.onSurfaceVariant),
+                        const SizedBox(width: 16),
+                        const Text(
+                          "Apple Pay / PayPal option selected.",
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPremiumCreditCardVisualizer() {
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        _cardNumberController,
+        _cardHolderController,
+        _expiryController,
+      ]),
+      builder: (context, child) {
+        String cardNum = _cardNumberController.text.isNotEmpty
+            ? _cardNumberController.text
+            : "•••• •••• •••• ••••";
+        String cardHolder = _cardHolderController.text.isNotEmpty
+            ? _cardHolderController.text.toUpperCase()
+            : "CARDHOLDER NAME";
+        String cardExpiry = _expiryController.text.isNotEmpty
+            ? _expiryController.text
+            : "MM/YY";
+
+        return Container(
+          height: 200,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: const LinearGradient(
+              colors: [Color(0xFF2E2E2E), Color(0xFF0F0F0F)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.3),
+                blurRadius: 16,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Stack(
+            children: [
+              // Subtle background geometric art
+              Positioned(
+                right: -20,
+                bottom: -20,
+                child: Opacity(
+                  opacity: 0.05,
+                  child: Container(
+                    width: 150,
+                    height: 150,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          "ONE MAN MEMBER",
+                          style: TextStyle(
+                            color: Color(0xFFD4AF37), // Metallic gold
+                            fontFamily: 'Manrope',
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 2.0,
+                            fontSize: 10,
+                          ),
+                        ),
+                        Icon(
+                          Icons.contactless_outlined,
+                          color: Colors.white.withOpacity(0.6),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        // Chip
+                        Container(
+                          width: 40,
+                          height: 30,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFD4AF37),
+                            borderRadius: BorderRadius.all(Radius.circular(6)),
+                            gradient: LinearGradient(
+                              colors: [Color(0xFFE5C060), Color(0xFFB89735)],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      cardNum,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontFamily: 'Courier',
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 2.0,
+                      ),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "CARDHOLDER",
+                              style: TextStyle(
+                                color: Colors.white.withOpacity(0.5),
+                                fontFamily: 'Inter',
+                                fontSize: 8,
+                                letterSpacing: 1.0,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              cardHolder,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontFamily: 'Inter',
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "EXPIRES",
+                              style: TextStyle(
+                                color: Colors.white.withOpacity(0.5),
+                                fontFamily: 'Inter',
+                                fontSize: 8,
+                                letterSpacing: 1.0,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              cardExpiry,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontFamily: 'Inter',
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -165,7 +757,15 @@ class CheckoutScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildTextInput(String label, String hint, {IconData? suffixIcon}) {
+  Widget _buildTextInput(
+    String label,
+    String hint, {
+    required TextEditingController controller,
+    IconData? suffixIcon,
+    bool obscureText = false,
+    bool readOnly = false,
+    String? Function(String?)? validator,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -180,28 +780,32 @@ class CheckoutScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.surfaceContainer,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: TextField(
-            decoration: InputDecoration(
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 16,
-              ),
-              hintText: hint,
-              hintStyle: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 14,
-                color: AppColors.outlineVariant,
-              ),
-              suffixIcon: suffixIcon != null
-                  ? Icon(suffixIcon, color: AppColors.onSurfaceVariant)
-                  : null,
+        TextFormField(
+          controller: controller,
+          obscureText: obscureText,
+          readOnly: readOnly,
+          validator: validator,
+          style: const TextStyle(fontFamily: 'Inter', fontSize: 14),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: AppColors.surfaceContainer,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide.none,
             ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 16,
+            ),
+            hintText: hint,
+            hintStyle: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 14,
+              color: AppColors.outlineVariant,
+            ),
+            suffixIcon: suffixIcon != null
+                ? Icon(suffixIcon, color: AppColors.onSurfaceVariant)
+                : null,
           ),
         ),
       ],
@@ -217,14 +821,10 @@ class CheckoutScreen extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isSelected
-            ? AppColors.surfaceContainerLowest
-            : AppColors.surfaceContainer,
+        color: isSelected ? AppColors.surfaceContainerLowest : AppColors.surfaceContainer,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isSelected
-              ? AppColors.outlineVariant.withOpacity(0.5)
-              : Colors.transparent,
+          color: isSelected ? AppColors.outlineVariant.withOpacity(0.5) : Colors.transparent,
         ),
       ),
       child: Row(
@@ -259,16 +859,13 @@ class CheckoutScreen extends StatelessWidget {
               ],
             ),
           ),
-          // Radio indicator
           Container(
             width: 16,
             height: 16,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
-                color: isSelected
-                    ? AppColors.primaryDim
-                    : AppColors.outlineVariant,
+                color: isSelected ? AppColors.primaryDim : AppColors.outlineVariant,
                 width: 2,
               ),
             ),
@@ -287,7 +884,14 @@ class CheckoutScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildRightSummaryPanel(BuildContext context) {
+  Widget _buildRightSummaryPanel(
+    BuildContext context,
+    AddressProvider addressProvider,
+    String? userId,
+  ) {
+    final cartProvider = Provider.of<CartProvider>(context);
+    final cartItems = cartProvider.items;
+
     return Padding(
       padding: const EdgeInsets.all(24.0),
       child: Container(
@@ -309,20 +913,17 @@ class CheckoutScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 32),
-            _buildSummaryItem(
-              "Structured Wool Coat",
-              "Oatmeal / Medium",
-              "\$450.00",
-              "https://lh3.googleusercontent.com/aida-public/AB6AXuAYb-c4QA2F91s_5FGZra3KpCVB8afDyNPYYoBFxhKDkPLjjPuvhJgMcIBwK4-KPpI6xFGTXuAL_PKfeBbVhR8kf4WF3hWmSUlQV1hV-XP7NDKB3klYW2c6jQnV_41VWcXZJP8Tm2YUdykwfCwCiBspnSLccULMbljd2ndr1Sd0eSAMgjrDNUw-adyHOv9Iuh9ZDsOiHAllXqRmSfowWZ-wfrTs4sLQG9-hug2TfJmPEBLW4uLQ18TsT1OTIREYG4eP9zggoCDIJ4g",
-            ),
-            const SizedBox(height: 24),
-            _buildSummaryItem(
-              "Noire Shoulder Bag",
-              "Obsidian / OS",
-              "\$320.00",
-              "https://lh3.googleusercontent.com/aida-public/AB6AXuAytq0EC3TA0UMzEWRyzStvhUefnYdP-rI4RoJHhQr97vdVITiuU6Nt5XRhUts2lr5lt5o_YXyoB5PIHxqwIq8PbV3pzCsHsT-N-vOLGCu2JQo8v_zTG0IY0ExL6V-yelypC8wm5a-m1O-lhJQzYLThTQfP6WxtLK52dSX2GcMHBbmxUTRO6BkrW1QHkfqwo8olcTMkHoqiJu4lWanhvQrv1SCweKSr6-Tc29-cH58zXL_PPggV520I0O4-BJ8x6Y1pNlLbigNdp7U",
-            ),
-            const SizedBox(height: 32),
+            // Dynamic cart items from CartProvider
+            ...cartItems.map((item) => Padding(
+              padding: const EdgeInsets.only(bottom: 24),
+              child: _buildSummaryItem(
+                item.title,
+                "Size: ${item.size} × ${item.quantity}",
+                "Rs. ${(item.price * item.quantity).toStringAsFixed(2)}",
+                item.imageUrl,
+              ),
+            )),
+            const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
@@ -331,11 +932,11 @@ class CheckoutScreen extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  _buildSubRow("Subtotal", "\$770.00"),
+                  _buildSubRow("Subtotal", "Rs. ${cartProvider.subtotal.toStringAsFixed(2)}"),
                   const SizedBox(height: 16),
-                  _buildSubRow("Shipping", "Free"),
+                  _buildSubRow("Shipping", "Complimentary"),
                   const SizedBox(height: 16),
-                  _buildSubRow("Tax", "\$61.60"),
+                  _buildSubRow("Tax (8.5%)", "Rs. ${cartProvider.tax.toStringAsFixed(2)}"),
                   const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -350,7 +951,7 @@ class CheckoutScreen extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        "\$831.60",
+                        "Rs. ${cartProvider.total.toStringAsFixed(2)}",
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 18,
@@ -366,11 +967,7 @@ class CheckoutScreen extends StatelessWidget {
             const SizedBox(height: 32),
             if (MediaQuery.of(context).size.width >= 1024)
               ElevatedButton(
-                onPressed: () {
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(builder: (_) => const OrdersScreen()),
-                  );
-                },
+                onPressed: () => _placeOrder(context, addressProvider, userId),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.inverseSurface,
                   foregroundColor: AppColors.inversePrimary,
@@ -493,7 +1090,12 @@ class CheckoutScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildMobileStickyCTA(BuildContext context) {
+  Widget _buildMobileStickyCTA(
+    BuildContext context,
+    AddressProvider addressProvider,
+    String? userId,
+  ) {
+    final cartProvider = Provider.of<CartProvider>(context);
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surfaceContainerLowest,
@@ -523,7 +1125,7 @@ class CheckoutScreen extends StatelessWidget {
                 ),
               ),
               Text(
-                "\$831.60",
+                "Rs. ${cartProvider.total.toStringAsFixed(2)}",
                 style: TextStyle(
                   fontFamily: 'Inter',
                   fontSize: 18,
@@ -535,11 +1137,7 @@ class CheckoutScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           ElevatedButton(
-            onPressed: () {
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (_) => const OrdersScreen()),
-              );
-            },
+            onPressed: () => _placeOrder(context, addressProvider, userId),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.inverseSurface,
               foregroundColor: AppColors.inversePrimary,

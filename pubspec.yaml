@@ -7,9 +7,13 @@ environment:
   sdk: ^3.11.1
 
 dependencies:
+  cloud_firestore: ^6.4.1
+  firebase_auth: ^6.5.1
+  firebase_core: ^4.9.0
   flutter:
     sdk: flutter
   google_fonts: ^8.0.2
+  provider: ^6.1.5+1
 
 dev_dependencies:
   flutter_test:

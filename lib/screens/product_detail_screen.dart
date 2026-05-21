@@ -1,58 +1,102 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../theme/app_colors.dart';
+import '../providers/product_provider.dart';
+import '../providers/user_provider.dart';
+import '../providers/wishlist_provider.dart';
+import '../providers/cart_provider.dart';
+import '../models/product.dart';
 import 'cart_screen.dart';
 
-class ProductDetailScreen extends StatelessWidget {
-  const ProductDetailScreen({super.key});
+class ProductDetailScreen extends StatefulWidget {
+  final String productId;
+
+  const ProductDetailScreen({super.key, required this.productId});
+
+  @override
+  State<ProductDetailScreen> createState() => _ProductDetailScreenState();
+}
+
+class _ProductDetailScreenState extends State<ProductDetailScreen> {
+  String _selectedSize = "M";
+  int _selectedColorIndex = 0;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        title: const Text('ONE MAN'),
-        centerTitle: true,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 16, top: 4, bottom: 4),
-          child: Container(
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest.withOpacity(0.5),
-              shape: BoxShape.circle,
+    final productProvider = Provider.of<ProductProvider>(context, listen: false);
+
+    return FutureBuilder<Product?>(
+      future: productProvider.getProductDetails(widget.productId),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(color: AppColors.onSurface),
             ),
-            child: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () => Navigator.of(context).pop(),
+          );
+        }
+
+        final product = snapshot.data;
+        if (product == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text("Error")),
+            body: const Center(child: Text("Product not found")),
+          );
+        }
+
+        return Scaffold(
+          extendBodyBehindAppBar: true,
+          appBar: AppBar(
+            title: Text(product.name.toUpperCase()),
+            centerTitle: true,
+            leading: Padding(
+              padding: const EdgeInsets.only(left: 16, top: 4, bottom: 4),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceContainerLowest.withOpacity(0.5),
+                  shape: BoxShape.circle,
+                ),
+                child: IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ),
             ),
-          ),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.shopping_bag_outlined),
-            onPressed: () {
-              Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => const CartScreen()));
-            },
-          ),
-        ],
-      ),
-      body: Stack(
-        children: [
-          ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              _buildHeroImage(),
-              _buildDetailsSection(),
-              const SizedBox(height: 120), // padded for sticky CTA
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.shopping_bag_outlined),
+                onPressed: () {
+                  Navigator.of(
+                    context,
+                  ).push(MaterialPageRoute(builder: (_) => const CartScreen()));
+                },
+              ),
             ],
           ),
-          _buildStickyCTA(context),
-        ],
-      ),
+          body: Stack(
+            children: [
+              ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  _buildHeroImage(context, product),
+                  _buildDetailsSection(product),
+                  const SizedBox(height: 120), // padded for sticky CTA
+                ],
+              ),
+              _buildStickyCTA(context, product),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildHeroImage() {
+  Widget _buildHeroImage(BuildContext context, Product product) {
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final wishlistProvider = Provider.of<WishlistProvider>(context);
+    final userId = userProvider.authUser?.uid;
+    final isFav = wishlistProvider.isWishlisted(product.id);
+
     return AspectRatio(
       aspectRatio: 3 / 4,
       child: Container(
@@ -60,7 +104,7 @@ class ProductDetailScreen extends StatelessWidget {
         child: Stack(
           children: [
             Image.network(
-              'https://lh3.googleusercontent.com/aida-public/AB6AXuCwsBXZfUJ-AYiBilSeq9O6QKy7AogOYGL7UEAn2yRlyYZEt9cE5x6JLdqpZQCdhpzl_Jz8zCqpZJ-tFjmNDH0aY6QoKiyycU4W6tKkIH1NR92nEABMek7lMOVxwLyCSZdqjckPq_uIDUbKD62GLnQb3j6oPQIRpx5-lm2vW5Va2fqBvopcz5sdFtBViyVyCGshvxeIIUAqbjxEuQrDu44617ymXMGucIgeU-dLiVMwwmzheUf1nkCGXv6MITTUgqRNBSbONiPfFm4',
+              product.imageUrl,
               fit: BoxFit.cover,
               width: double.infinity,
               height: double.infinity,
@@ -70,7 +114,21 @@ class ProductDetailScreen extends StatelessWidget {
               right: 24,
               child: Column(
                 children: [
-                  _buildFloatingIcon(Icons.favorite_border),
+                  GestureDetector(
+                    onTap: () async {
+                      if (userId == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text("Please log in to wishlist items.")),
+                        );
+                        return;
+                      }
+                      await wishlistProvider.toggleWishlist(userId, product.id);
+                    },
+                    child: _buildFloatingIcon(
+                      isFav ? Icons.favorite : Icons.favorite_border,
+                      color: isFav ? Colors.red : AppColors.onSurface,
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   _buildFloatingIcon(Icons.share_outlined),
                 ],
@@ -82,7 +140,7 @@ class ProductDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildFloatingIcon(IconData icon) {
+  Widget _buildFloatingIcon(IconData icon, {Color? color}) {
     return Container(
       width: 48,
       height: 48,
@@ -90,11 +148,11 @@ class ProductDetailScreen extends StatelessWidget {
         color: AppColors.surfaceContainerLowest.withOpacity(0.8),
         shape: BoxShape.circle,
       ),
-      child: Icon(icon, color: AppColors.onSurface),
+      child: Icon(icon, color: color ?? AppColors.onSurface),
     );
   }
 
-  Widget _buildDetailsSection() {
+  Widget _buildDetailsSection(Product product) {
     return Transform.translate(
       offset: const Offset(0, -32),
       child: Container(
@@ -122,7 +180,7 @@ class ProductDetailScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        "NEW COLLECTION",
+                        product.category.toUpperCase(),
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 10,
@@ -133,7 +191,7 @@ class ProductDetailScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        "Sculpted Wool Overcoat",
+                        product.name,
                         style: TextStyle(
                           fontFamily: 'Manrope',
                           fontSize: 28,
@@ -147,7 +205,7 @@ class ProductDetailScreen extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  "\$840",
+                  "Rs. ${product.price.toStringAsFixed(2)}",
                   style: TextStyle(
                     fontFamily: 'Manrope',
                     fontSize: 24,
@@ -159,7 +217,7 @@ class ProductDetailScreen extends StatelessWidget {
             ),
             const SizedBox(height: 24),
             Text(
-              "An architectural silhouette crafted from sustainably sourced Italian virgin wool. Features a clean concealed placket and hand-finished seams for a seamless tactile experience.",
+              product.description,
               style: TextStyle(
                 fontFamily: 'Inter',
                 fontSize: 14,
@@ -180,6 +238,12 @@ class ProductDetailScreen extends StatelessWidget {
   }
 
   Widget _buildColorSelection() {
+    final colors = [
+      const Color(0xFFE5DACE),
+      const Color(0xFF1A1A1A),
+      const Color(0xFF4A5043),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -195,13 +259,22 @@ class ProductDetailScreen extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Row(
-          children: [
-            _buildColorCircle(const Color(0xFFE5DACE), isSelected: true),
-            const SizedBox(width: 16),
-            _buildColorCircle(const Color(0xFF1A1A1A)),
-            const SizedBox(width: 16),
-            _buildColorCircle(const Color(0xFF4A5043)),
-          ],
+          children: List.generate(colors.length, (index) {
+            return Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: GestureDetector(
+                onTap: () {
+                  setState(() {
+                    _selectedColorIndex = index;
+                  });
+                },
+                child: _buildColorCircle(
+                  colors[index],
+                  isSelected: _selectedColorIndex == index,
+                ),
+              ),
+            );
+          }),
         ),
       ],
     );
@@ -222,6 +295,8 @@ class ProductDetailScreen extends StatelessWidget {
   }
 
   Widget _buildSizeSelection() {
+    final sizes = ["S", "M", "L", "XL"];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -253,12 +328,9 @@ class ProductDetailScreen extends StatelessWidget {
         const SizedBox(height: 16),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            _buildSizeBox("S"),
-            _buildSizeBox("M", isSelected: true),
-            _buildSizeBox("L"),
-            _buildSizeBox("XL"),
-          ],
+          children: sizes.map((size) {
+            return _buildSizeBox(size, isSelected: _selectedSize == size);
+          }).toList(),
         ),
       ],
     );
@@ -266,23 +338,30 @@ class ProductDetailScreen extends StatelessWidget {
 
   Widget _buildSizeBox(String size, {bool isSelected = false}) {
     return Expanded(
-      child: Container(
-        height: 56,
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.inverseSurface
-              : AppColors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          size,
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 14,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected ? AppColors.inversePrimary : AppColors.onSurface,
+      child: GestureDetector(
+        onTap: () {
+          setState(() {
+            _selectedSize = size;
+          });
+        },
+        child: Container(
+          height: 56,
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? AppColors.inverseSurface
+                : AppColors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            size,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 14,
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              color: isSelected ? AppColors.inversePrimary : AppColors.onSurface,
+            ),
           ),
         ),
       ),
@@ -369,7 +448,7 @@ class ProductDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildStickyCTA(BuildContext context) {
+  Widget _buildStickyCTA(BuildContext context, Product product) {
     return Positioned(
       bottom: 0,
       left: 0,
@@ -383,15 +462,22 @@ class ProductDetailScreen extends StatelessWidget {
           children: [
             Expanded(
               flex: 1,
-              child: Container(
-                height: 64,
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: const Icon(
-                  Icons.shopping_bag_outlined,
-                  color: AppColors.onSurfaceVariant,
+              child: GestureDetector(
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const CartScreen()),
+                  );
+                },
+                child: Container(
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Icon(
+                    Icons.shopping_bag_outlined,
+                    color: AppColors.onSurfaceVariant,
+                  ),
                 ),
               ),
             ),
@@ -400,9 +486,18 @@ class ProductDetailScreen extends StatelessWidget {
               flex: 4,
               child: ElevatedButton(
                 onPressed: () {
-                  Navigator.of(
-                    context,
-                  ).push(MaterialPageRoute(builder: (_) => const CartScreen()));
+                  final cartProvider = Provider.of<CartProvider>(context, listen: false);
+                  cartProvider.addItem(product, _selectedSize);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      backgroundColor: Colors.green,
+                      content: Text("${product.name} (Size: $_selectedSize) added to bag!"),
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const CartScreen()),
+                  );
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.inverseSurface,
